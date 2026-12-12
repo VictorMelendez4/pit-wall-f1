@@ -1,0 +1,10 @@
+services:
+  pitwall:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - fastf1-cache:/app/.fastf1-cache
+
+volumes:
+  fastf1-cache:
