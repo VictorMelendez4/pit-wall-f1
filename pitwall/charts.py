@@ -1,4 +1,4 @@
-"""Plotly visualisations for Pit Wall F1."""
+"""Plotly visualisations for Pit Wall F1 (F1 Broadcast aesthetic)."""
 
 from __future__ import annotations
 
@@ -10,11 +10,19 @@ from pitwall import COMPOUND_COLORS, SLICK_COMPOUNDS
 from pitwall.degradation import RaceDegradationProfile
 from pitwall.strategy import StrategyResult
 
-DARK_BG = "#0E1117"
-PANEL_BG = "#161B22"
-GRID_COLOR = "#262C36"
-TEXT_COLOR = "#E6EDF3"
-MUTED_TEXT = "#8B949E"
+DARK_BG = "#131720"
+PANEL_BG = "#0F131B"
+GRID_COLOR = "#202736"
+TEXT_COLOR = "#F3F6FA"
+MUTED_TEXT = "#9AA4B2"
+
+COMPOUND_ES = {
+    "SOFT": "Blando (S)",
+    "MEDIUM": "Medio (M)",
+    "HARD": "Duro (H)",
+    "INTERMEDIATE": "Intermedio (I)",
+    "WET": "Lluvia (W)",
+}
 
 
 def _apply_pitwall_layout(
@@ -25,14 +33,19 @@ def _apply_pitwall_layout(
     show_legend: bool = True,
 ) -> go.Figure:
     fig.update_layout(
-        title=dict(text=title, x=0.01, xanchor="left", font=dict(size=16, color=TEXT_COLOR)),
+        title=dict(
+            text=title,
+            x=0.015,
+            xanchor="left",
+            font=dict(family="Chakra Petch, Inter, sans-serif", size=16, color=TEXT_COLOR),
+        ),
         xaxis_title=x_title,
         yaxis_title=y_title,
         template="plotly_dark",
         paper_bgcolor=DARK_BG,
         plot_bgcolor=PANEL_BG,
-        font=dict(family="Inter, sans-serif", size=13, color=TEXT_COLOR),
-        hoverlabel=dict(bgcolor="#1F2937", bordercolor="#30363D", font=dict(color=TEXT_COLOR)),
+        font=dict(family="Inter, sans-serif", size=12.5, color=TEXT_COLOR),
+        hoverlabel=dict(bgcolor="#1A202C", bordercolor="#323C4E", font=dict(color=TEXT_COLOR)),
         showlegend=show_legend,
         legend=dict(
             orientation="h",
@@ -43,9 +56,19 @@ def _apply_pitwall_layout(
             font=dict(color=TEXT_COLOR, size=12),
             bgcolor="rgba(0,0,0,0)",
         ),
-        margin=dict(l=60, r=25, t=60, b=95 if show_legend else 55),
-        xaxis=dict(gridcolor=GRID_COLOR, tickfont=dict(color=TEXT_COLOR), title_font=dict(color=TEXT_COLOR)),
-        yaxis=dict(gridcolor=GRID_COLOR, tickfont=dict(color=TEXT_COLOR), title_font=dict(color=TEXT_COLOR)),
+        margin=dict(l=62, r=24, t=58, b=95 if show_legend else 55),
+        xaxis=dict(
+            gridcolor=GRID_COLOR,
+            zerolinecolor=GRID_COLOR,
+            tickfont=dict(color=MUTED_TEXT),
+            title_font=dict(color=TEXT_COLOR),
+        ),
+        yaxis=dict(
+            gridcolor=GRID_COLOR,
+            zerolinecolor=GRID_COLOR,
+            tickfont=dict(color=MUTED_TEXT),
+            title_font=dict(color=TEXT_COLOR),
+        ),
     )
     return fig
 
@@ -66,6 +89,7 @@ def degradation_chart(
 
     for comp in SLICK_COMPOUNDS:
         color = COMPOUND_COLORS[comp]
+        label_es = COMPOUND_ES.get(comp, comp)
         sub = df[df["Compound"] == comp]
         if not sub.empty:
             fig.add_trace(
@@ -73,9 +97,14 @@ def degradation_chart(
                     x=sub["TyreLife"],
                     y=sub["Normalised_s"],
                     mode="markers",
-                    name=f"{comp} laps",
-                    marker=dict(color=color, size=5, opacity=0.35),
+                    name=f"{label_es} vueltas",
+                    marker=dict(color=color, size=5, opacity=0.32),
                     showlegend=False,
+                    hovertemplate=(
+                        f"<b>{label_es}</b><br>"
+                        "Edad llanta: %{x:.0f} vueltas<br>"
+                        "Tiempo normalizado: %{y:.3f} s<extra></extra>"
+                    ),
                 )
             )
 
@@ -84,22 +113,27 @@ def degradation_chart(
             max_life = max(15, m.max_observed_life)
             xs = np.arange(1, max_life + 1)
             ys = m.base_pace_s + m.deg_per_lap_s * (xs - 1)
-            suffix = " (fallback)" if m.is_fallback else f" (+{m.deg_per_lap_s:.3f} s/lap)"
+            suffix = " (estimado)" if m.is_fallback else f" (+{m.deg_per_lap_s:.3f} s/vuelta)"
             fig.add_trace(
                 go.Scatter(
                     x=xs,
                     y=ys,
                     mode="lines",
-                    name=f"{comp}{suffix}",
+                    name=f"{label_es}{suffix}",
                     line=dict(color=color, width=3, dash="dash" if m.is_fallback else "solid"),
+                    hovertemplate=(
+                        f"<b>{label_es}</b><br>"
+                        "Edad llanta: %{x:.0f} vueltas<br>"
+                        "Ritmo estimado: %{y:.3f} s<extra></extra>"
+                    ),
                 )
             )
 
     return _apply_pitwall_layout(
         fig,
-        title="Fuel-Corrected Tyre Degradation by Compound",
-        x_title="Tyre Age (laps)",
-        y_title="Normalised Lap Time (s)",
+        title="Curvas de Degradación por Compuesto (Corregido por Combustible)",
+        x_title="Edad del Neumático (vueltas)",
+        y_title="Tiempo de Vuelta Normalizado (s)",
     )
 
 
@@ -120,16 +154,16 @@ def strategy_gap_chart(
         fig.add_vrect(
             x0=sc_start - 0.5,
             x1=sc_end + 0.5,
-            fillcolor="rgba(255, 209, 46, 0.16)",
+            fillcolor="rgba(255, 209, 46, 0.14)",
             line_width=1,
             line_color="#FFD12E",
             line_dash="dot",
-            annotation_text=f"SC (L{sc_start}–L{sc_end})",
+            annotation_text=f"SAFETY CAR (V{sc_start}–V{sc_end})",
             annotation_position="top left",
             annotation_font=dict(color="#FFD12E", size=11),
         )
 
-    palette = ["#00D2BE", "#FF8700", "#DC0000", "#FFD12E", "#B6BABD", "#3671C6"]
+    palette = ["#00D2BE", "#FF8700", "#E10600", "#FFD12E", "#A0AEC0", "#3671C6"]
     for idx, strat in enumerate(strategies):
         gaps = [c - b for c, b in zip(strat.cumulative_s, fastest.cumulative_s)]
         fig.add_trace(
@@ -138,16 +172,21 @@ def strategy_gap_chart(
                 y=gaps,
                 mode="lines",
                 name=strat.label,
-                line=dict(color=palette[idx % len(palette)], width=3 if strat is fastest else 2),
+                line=dict(color=palette[idx % len(palette)], width=3.2 if strat is fastest else 2),
+                hovertemplate=(
+                    f"<b>{strat.label}</b><br>"
+                    "Vuelta %{x}<br>"
+                    "Diferencia vs óptima: %{y:+.2f} s<extra></extra>"
+                ),
             )
         )
 
-    fig.add_hline(y=0, line_dash="dot", line_color="#6E7681")
+    fig.add_hline(y=0, line_dash="dot", line_color="#6C7687")
     return _apply_pitwall_layout(
         fig,
-        title="Cumulative Gap to Fastest Strategy (lower is faster)",
-        x_title="Lap Number",
-        y_title="Gap to Fastest (s)",
+        title="Diferencia Acumulada vs Estrategia Óptima (más bajo = más rápido)",
+        x_title="Vuelta",
+        y_title="Brecha vs Óptima (s)",
     )
 
 
@@ -165,30 +204,32 @@ def stints_timeline_chart(stints: pd.DataFrame, finishing_order: list[str], top_
         d_stints = stints[stints["Driver"] == driver].sort_values("Stint")
         for row in d_stints.itertuples():
             comp = str(row.Compound).upper()
+            label_es = COMPOUND_ES.get(comp, comp)
             show_legend = comp not in seen_compounds
             seen_compounds.add(comp)
-            text_color = "#111111" if comp in {"MEDIUM", "HARD"} else "#FFFFFF"
+            text_color = "#0B0D12" if comp in {"MEDIUM", "HARD"} else "#FFFFFF"
             fig.add_trace(
                 go.Bar(
                     y=[driver],
                     x=[row.Laps],
                     base=[row.StartLap - 1],
                     orientation="h",
-                    name=comp,
+                    name=label_es,
                     legendgroup=comp,
                     showlegend=show_legend,
-                    text=[f"{comp[0]} · {int(row.Laps)}L"] if row.Laps >= 7 else [""],
+                    text=[f"{comp[0]} · {int(row.Laps)}v"] if row.Laps >= 7 else [""],
                     textposition="inside",
                     insidetextanchor="middle",
-                    textfont=dict(color=text_color, size=11, family="Inter, sans-serif"),
+                    textfont=dict(color=text_color, size=11, family="Chakra Petch, Inter, sans-serif"),
                     marker=dict(
                         color=COMPOUND_COLORS.get(comp, "#888888"),
-                        line=dict(color=DARK_BG, width=1.5),
+                        line=dict(color=DARK_BG, width=1.8),
                     ),
                     hovertemplate=(
                         f"<b>{driver}</b> — Stint {int(row.Stint)}<br>"
-                        f"Compound: {comp}<br>"
-                        f"Laps {int(row.StartLap)}–{int(row.EndLap)} ({int(row.Laps)} laps)<extra></extra>"
+                        f"Compuesto: {label_es}<br>"
+                        f"Vueltas {int(row.StartLap)}–{int(row.EndLap)} "
+                        f"({int(row.Laps)} vueltas)<extra></extra>"
                     ),
                 )
             )
@@ -196,9 +237,9 @@ def stints_timeline_chart(stints: pd.DataFrame, finishing_order: list[str], top_
     fig.update_layout(barmode="overlay")
     return _apply_pitwall_layout(
         fig,
-        title=f"Actual Race Stints (Top {len(drivers)} Finishers)",
-        x_title="Lap Number",
-        y_title="Driver",
+        title=f"Stints Reales de Carrera (Top {len(drivers)} Pilotos)",
+        x_title="Vuelta",
+        y_title="Piloto",
     )
 
 
@@ -209,30 +250,31 @@ def undercut_chart(df: pd.DataFrame) -> go.Figure:
         return fig
 
     values = df["Cumulative Undercut Gain (s)"]
-    colors = ["#2EA043" if v >= 0 else "#F85149" for v in values]
+    colors = ["#2EA043" if v >= 0 else "#E10600" for v in values]
     fig.add_trace(
         go.Bar(
-            x=[f"+{int(k)} lap(s)" for k in df["Laps Early"]],
+            x=[f"{int(k)} vuelta" if int(k) == 1 else f"{int(k)} vueltas" for k in df["Laps Early"]],
             y=values,
             marker_color=colors,
-            text=[f"{v:+.2f}s" for v in values],
+            text=[f"{v:+.2f} s" for v in values],
             textposition="outside",
-            textfont=dict(color=TEXT_COLOR, size=12),
+            textfont=dict(color=TEXT_COLOR, size=12, family="Chakra Petch, Inter, sans-serif"),
             cliponaxis=False,
+            hovertemplate="Parando %{x} antes<br>Ganancia acumulada: %{y:+.3f} s<extra></extra>",
         )
     )
-    fig.add_hline(y=0, line_color="#6E7681", line_width=1)
+    fig.add_hline(y=0, line_color="#6C7687", line_width=1)
     y_min = min(0.0, float(values.min()))
     y_max = max(0.0, float(values.max()))
-    pad = max(0.4, (y_max - y_min) * 0.18)
+    pad = max(0.45, (y_max - y_min) * 0.2)
     fig = _apply_pitwall_layout(
         fig,
-        title="Cumulative Undercut Gain (positive = pitting earlier gains time)",
-        x_title="Laps Pitted Earlier than Rival",
-        y_title="Cumulative Gain (s)",
+        title="Ganancia Acumulada por Undercut",
+        x_title="Vueltas de Anticipación frente al Rival",
+        y_title="Ganancia Acumulada (s)",
         show_legend=False,
     )
-    fig.update_yaxes(range=[y_min - (pad if y_min < 0 else 0.1), y_max + pad])
+    fig.update_yaxes(range=[y_min - (pad if y_min < 0 else 0.12), y_max + pad])
     return fig
 
 
@@ -255,7 +297,7 @@ def driver_pace_distribution_chart(
 
     for driver in drivers:
         sub = df[df["Driver"] == driver]
-        color = team_colors.get(driver, "#8B949E")
+        color = team_colors.get(driver, "#9AA4B2")
         fig.add_trace(
             go.Box(
                 y=sub["FuelCorrected_s"],
@@ -268,9 +310,9 @@ def driver_pace_distribution_chart(
 
     return _apply_pitwall_layout(
         fig,
-        title="Fuel-Corrected Race Pace Distribution by Driver (lower is faster)",
-        x_title="Driver (Finishing Order)",
-        y_title="Fuel-Corrected Lap Time (s)",
+        title="Distribución de Ritmo por Piloto (Corregido por Combustible · más bajo = más rápido)",
+        x_title="Piloto (Orden de Llegada)",
+        y_title="Tiempo de Vuelta Corregido (s)",
         show_legend=False,
     )
 
@@ -289,26 +331,25 @@ def lap_pace_trace_chart(
         sub = clean_laps[clean_laps["Driver"] == driver].sort_values("LapNumber")
         if sub.empty:
             continue
-        color = team_colors.get(driver, "#8B949E")
+        color = team_colors.get(driver, "#9AA4B2")
         fig.add_trace(
             go.Scatter(
                 x=sub["LapNumber"],
                 y=sub["LapTime_s"],
                 mode="lines+markers",
                 name=driver,
-                line=dict(color=color, width=2.2),
-                marker=dict(size=4),
+                line=dict(color=color, width=2.4),
+                marker=dict(size=4.5),
                 hovertemplate=(
-                    f"<b>{driver}</b> — Lap %{{x:.0f}}<br>"
-                    "Lap Time: %{y:.3f}s<extra></extra>"
+                    f"<b>{driver}</b> — Vuelta %{{x:.0f}}<br>"
+                    "Tiempo: %{y:.3f} s<extra></extra>"
                 ),
             )
         )
 
     return _apply_pitwall_layout(
         fig,
-        title="Clean Lap Pace Trace (Selected Drivers)",
-        x_title="Lap Number",
-        y_title="Lap Time (s)",
+        title="Evolución del Ritmo Vuelta a Vuelta (Vueltas Limpias)",
+        x_title="Vuelta",
+        y_title="Tiempo de Vuelta (s)",
     )
-

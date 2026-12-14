@@ -189,3 +189,46 @@ def test_driver_pace_summary_metrics() -> None:
         summary.columns
     )
 
+
+def test_broadcast_ui_components_and_insights() -> None:
+    from pitwall.ui import (
+        build_degradation_insight,
+        build_pace_insight,
+        build_strategy_insight,
+        build_undercut_insight,
+        render_compound_cards,
+        render_hero_panel,
+        render_stint_bar,
+    )
+
+    race = build_demo_race("Mexico City Grand Prix")
+    cleaned = clean_laps(race.laps)
+    profile = fit_degradation_models(cleaned, total_laps=race.total_laps)
+    ranked = optimise_strategies(profile, total_laps=race.total_laps, pit_loss_s=22.4, top_n=4)
+    uc = undercut_window_analysis(profile, "MEDIUM", "HARD", 22, 25, race.total_laps)
+    pace = driver_pace_summary(race.laps, total_laps=race.total_laps, finishing_order=race.finishing_order)
+
+    hero_html = render_hero_panel(
+        year=race.year,
+        event=race.event,
+        total_laps=race.total_laps,
+        pit_loss_s=22.4,
+        best_strategy=ranked[0],
+        runner_up=ranked[1],
+        sc_laps={28, 29, 30},
+    )
+    assert "Mexico City Grand Prix" in hero_html
+    assert "pw-stint-track" in hero_html
+
+    bar_html = render_stint_bar(ranked[0].stints, total_laps=race.total_laps, pit_laps=ranked[0].pit_laps)
+    assert "pw-stint-seg" in bar_html
+
+    comp_html = render_compound_cards(profile)
+    assert "Blando" in comp_html and "Medio" in comp_html and "Duro" in comp_html
+
+    assert "parada" in build_strategy_insight(ranked, {28, 29})
+    assert "Blando" in build_degradation_insight(profile)
+    assert "undercut" in build_undercut_insight(uc, "MEDIUM", "HARD").lower()
+    assert race.finishing_order[0] in build_pace_insight(pace) or "ritmo" in build_pace_insight(pace).lower()
+
+

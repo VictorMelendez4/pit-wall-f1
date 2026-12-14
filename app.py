@@ -1,4 +1,4 @@
-"""Streamlit web app for Pit Wall F1."""
+"""Streamlit web app for Pit Wall F1 (F1 Broadcast UI)."""
 
 from __future__ import annotations
 
@@ -35,43 +35,37 @@ from pitwall.strategy import (
     strategy_to_lap_dataframe,
     undercut_window_analysis,
 )
+from pitwall.ui import (
+    COMPOUND_LABELS_ES,
+    broadcast_css,
+    build_degradation_insight,
+    build_pace_insight,
+    build_strategy_insight,
+    build_undercut_insight,
+    format_race_time,
+    render_compound_cards,
+    render_hero_panel,
+    render_insight_card,
+    render_masthead,
+    render_section_header,
+    render_stint_bar,
+)
 
 st.set_page_config(
-    page_title="Pit Wall F1 — Race Strategy Simulator",
-    page_icon="🏎️",
+    page_title="Pit Wall F1 — Simulador de Estrategia",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
-st.markdown(
-    """
-    <style>
-    div[data-testid="stMetric"] {
-        background-color: #161B22;
-        border: 1px solid #262C36;
-        border-radius: 10px;
-        padding: 12px 16px;
-    }
-    div[data-testid="stMetricValue"],
-    div[data-testid="stMetricValue"] > div {
-        font-size: 1.15rem;
-        white-space: normal !important;
-        overflow-wrap: break-word;
-        text-overflow: clip !important;
-        line-height: 1.25;
-    }
-    div[data-testid="stMetricLabel"] > div {
-        color: #8B949E;
-        font-size: 0.82rem;
-        white-space: normal !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+st.markdown(broadcast_css(), unsafe_allow_html=True)
 
 
 def _slugify(text: str) -> str:
     return "".join(ch.lower() if ch.isalnum() else "_" for ch in text).strip("_")
+
+
+def _compound_display(comp: str) -> str:
+    return f"{COMPOUND_LABELS_ES.get(comp, comp)} ({comp[0]})"
 
 
 def _render_export_buttons(
@@ -91,19 +85,19 @@ def _render_export_buttons(
         fuel_effect=fuel_effect,
         safety_car_laps=sc_laps,
     )
-    e1, e2, _ = st.columns([1.2, 1.2, 2.6])
+    e1, e2, _ = st.columns([1.3, 1.3, 3.4])
     e1.download_button(
-        label="⬇️ Export Lap-by-Lap CSV",
+        label="Descargar vuelta a vuelta (CSV)",
         data=lap_csv,
-        file_name=f"pitwall_{slug}_laps.csv",
+        file_name=f"pitwall_{slug}_vueltas.csv",
         mime="text/csv",
         use_container_width=True,
         key=f"{key_prefix}_csv",
     )
     e2.download_button(
-        label="⬇️ Export Strategy JSON",
+        label="Descargar resumen (JSON)",
         data=summary_json,
-        file_name=f"pitwall_{slug}_strategy.json",
+        file_name=f"pitwall_{slug}_estrategia.json",
         mime="application/json",
         use_container_width=True,
         key=f"{key_prefix}_json",
@@ -120,85 +114,124 @@ def cached_race(year: int, event: str) -> RaceData:
     return load_race(year, event)
 
 
-st.title("🏎️ Pit Wall F1 — Race Strategy Simulator")
-st.caption(
-    "Fuel-corrected tyre degradation modelling, 1-stop / 2-stop strategy optimisation, "
-    "undercut analysis, and race pace telemetry powered by FastF1."
+# --- Top Command Bar (full-width, no sidebar) ---
+sc_enabled_state = bool(st.session_state.get("sc_enabled", False))
+source_state = st.session_state.get("data_source", "Demo instantáneo")
+st.markdown(
+    render_masthead(
+        source_label="Modo Demo · 6 circuitos" if source_state == "Demo instantáneo" else "Telemetría FastF1",
+        sc_active=sc_enabled_state,
+    ),
+    unsafe_allow_html=True,
 )
 
-# --- Sidebar controls ---
-with st.sidebar:
-    st.header("Race Selection")
-    data_source = st.radio(
-        "Data source",
-        options=["Demo Races (Instant)", "Live FastF1 Telemetry"],
+ctrl_source, ctrl_circuit, ctrl_stops, ctrl_sc, ctrl_adv = st.columns([1.35, 2.2, 1.15, 1.05, 1.25])
+
+with ctrl_source:
+    data_source = st.selectbox(
+        "Fuente de datos",
+        options=["Demo instantáneo", "FastF1 en vivo"],
         index=0,
+        key="data_source",
+        help="El modo Demo carga 6 circuitos al instante sin descargas; FastF1 conecta con telemetría real.",
     )
 
-    race: RaceData | None = None
-    if data_source == "Demo Races (Instant)":
-        circuit = st.selectbox("Circuit", options=list(DEMO_CIRCUITS.keys()), index=0)
+race: RaceData | None = None
+with ctrl_circuit:
+    if data_source == "Demo instantáneo":
+        circuit = st.selectbox(
+            "Gran Premio",
+            options=list(DEMO_CIRCUITS.keys()),
+            index=0,
+            key="demo_circuit",
+        )
         race = build_demo_race(circuit)
     else:
-        year = st.selectbox("Season", options=[2025, 2024, 2023, 2022], index=1)
+        y_col, gp_col, btn_col = st.columns([0.9, 1.9, 1.0])
+        year = y_col.selectbox("Año", options=[2025, 2024, 2023, 2022], index=1, key="f1_year")
         try:
             events = cached_schedule(year)
         except Exception as exc:
-            st.error(f"Could not fetch {year} schedule from FastF1: {exc}")
+            st.error(f"No se pudo cargar el calendario {year} desde FastF1: {exc}")
             events = []
-
         if events:
             default_idx = next((i for i, e in enumerate(events) if "Mexico" in e), 0)
-            event_name = st.selectbox("Grand Prix", options=events, index=default_idx)
-            if st.button("Load Race Data", type="primary", use_container_width=True):
-                with st.spinner(f"Loading {year} {event_name} via FastF1..."):
-                    try:
-                        st.session_state["loaded_race"] = cached_race(year, event_name)
-                    except Exception as exc:
-                        st.error(str(exc))
-                        st.stop()
+            event_name = gp_col.selectbox("Carrera", options=events, index=default_idx, key="f1_event")
+            with btn_col:
+                st.markdown("<div style='height: 1.75rem;'></div>", unsafe_allow_html=True)
+                if st.button("Cargar", type="primary", use_container_width=True):
+                    with st.spinner(f"Descargando {year} {event_name}..."):
+                        try:
+                            st.session_state["loaded_race"] = cached_race(year, event_name)
+                        except Exception as exc:
+                            st.error(str(exc))
+                            st.stop()
             race = st.session_state.get("loaded_race")
             if race is None:
-                st.info("Click **Load Race Data** to download telemetry (cached locally after first load).")
+                st.info("Haz clic en Cargar para descargar la telemetría de la carrera seleccionada.")
                 st.stop()
         else:
             st.stop()
 
-    st.divider()
-    st.header("Simulation Parameters")
-    estimated_pit_loss = estimate_pit_loss(race.laps)
-    pit_loss_s = st.slider(
-        "Pit stop time loss (s)",
-        min_value=14.0,
-        max_value=32.0,
-        value=round(estimated_pit_loss, 1),
-        step=0.2,
+with ctrl_stops:
+    max_stops_label = st.selectbox(
+        "Máx. paradas",
+        options=["Hasta 2 paradas", "Solo 1 parada"],
+        index=0,
+        help="Limita el optimizador a estrategias de 1 parada o permite comparar 1 y 2 paradas.",
     )
-    fuel_effect = st.slider(
-        "Fuel effect (s/lap lighter)",
-        min_value=0.015,
-        max_value=0.060,
-        value=DEFAULT_FUEL_EFFECT_S_PER_LAP,
-        step=0.005,
-        format="%.3f",
-    )
-    max_stops = st.radio("Max pit stops", options=[1, 2], index=1, horizontal=True)
+    max_stops = 2 if max_stops_label == "Hasta 2 paradas" else 1
 
-    sc_enabled = st.checkbox("Simulate Safety Car window", value=False)
-    sc_laps: set[int] = set()
-    if sc_enabled:
-        sc_start, sc_end = st.slider(
-            "Safety Car laps",
-            min_value=5,
-            max_value=race.total_laps - 5,
-            value=(int(race.total_laps * 0.4), int(race.total_laps * 0.4) + 3),
+with ctrl_sc:
+    st.markdown("<div style='height: 1.85rem;'></div>", unsafe_allow_html=True)
+    sc_enabled = st.toggle(
+        "Safety Car",
+        value=False,
+        key="sc_enabled",
+        help="Simula un coche de seguridad: entrar a pits durante el Safety Car cuesta ~9 s menos.",
+    )
+
+estimated_pit_loss = estimate_pit_loss(race.laps)
+circuit_slug = _slugify(f"{race.year}_{race.event}")
+
+with ctrl_adv:
+    st.markdown("<div style='height: 1.75rem;'></div>", unsafe_allow_html=True)
+    with st.popover("Ajustes técnicos", use_container_width=True):
+        st.caption("Calibra el modelo físico para probar distintos escenarios de carrera.")
+        pit_loss_s = st.slider(
+            "Pérdida en pits (s)",
+            min_value=14.0,
+            max_value=32.0,
+            value=round(estimated_pit_loss, 1),
+            step=0.2,
+            key=f"pit_loss_{circuit_slug}",
+            help="Tiempo total que pierde un auto al pasar por el pit lane respecto a seguir en pista.",
         )
-        sc_laps = set(range(sc_start, sc_end + 1))
+        fuel_effect = st.slider(
+            "Efecto combustible (s/vuelta)",
+            min_value=0.015,
+            max_value=0.060,
+            value=DEFAULT_FUEL_EFFECT_S_PER_LAP,
+            step=0.005,
+            format="%.3f",
+            help="Cuánto más rápido va el auto cada vuelta al quemar combustible (~0.035 s/vuelta).",
+        )
+        sc_laps: set[int] = set()
+        if sc_enabled:
+            sc_start, sc_end = st.slider(
+                "Ventana de Safety Car (vueltas)",
+                min_value=5,
+                max_value=race.total_laps - 5,
+                value=(int(race.total_laps * 0.4), int(race.total_laps * 0.4) + 3),
+                key=f"sc_window_{circuit_slug}",
+                help="Rango de vueltas en las que el Safety Car está en pista.",
+            )
+            sc_laps = set(range(sc_start, sc_end + 1))
 
 # --- Fit models & run optimiser ---
 clean = clean_laps(race.laps)
 if clean.empty:
-    st.warning("This race had no clean slick-tyre laps (likely wet race). Try another Grand Prix.")
+    st.warning("Esta carrera no tiene vueltas limpias en seco (posible lluvia). Prueba con otro Gran Premio.")
     st.stop()
 
 profile = fit_degradation_models(clean, total_laps=race.total_laps, fuel_effect=fuel_effect)
@@ -211,50 +244,89 @@ top_strategies = optimise_strategies(
 )
 race_label = f"{race.year} {race.event}"
 
-# --- Header KPIs ---
-c1, c2, c3, c4 = st.columns([1.8, 0.75, 0.85, 1.6])
-c1.metric("Grand Prix", race_label)
-c2.metric("Distance", f"{race.total_laps} laps")
-c3.metric("Pit Loss", f"{estimated_pit_loss:.1f} s")
-c4.metric("Best Strategy", top_strategies[0].label if top_strategies else "N/A")
+# --- Hero Broadcast Panel ---
+st.markdown(
+    render_hero_panel(
+        year=race.year,
+        event=race.event,
+        total_laps=race.total_laps,
+        pit_loss_s=pit_loss_s,
+        best_strategy=top_strategies[0] if top_strategies else None,
+        runner_up=top_strategies[1] if len(top_strategies) > 1 else None,
+        sc_laps=sc_laps,
+    ),
+    unsafe_allow_html=True,
+)
 
-tab_deg, tab_opt, tab_custom, tab_under, tab_pace = st.tabs(
+# --- Story-first Navigation (zero emojis) ---
+tab_opt, tab_deg, tab_custom, tab_under, tab_pace = st.tabs(
     [
-        "📈 Tyre Degradation",
-        "🏁 Strategy Optimiser",
-        "🛠️ Custom Strategy",
-        "⚡ Undercut & Stints",
-        "📊 Race Pace & Telemetry",
+        "01 · Estrategia Óptima",
+        "02 · Degradación de Neumáticos",
+        "03 · Tu Estrategia",
+        "04 · Undercut y Stints",
+        "05 · Ritmo y Telemetría",
     ]
 )
 
-with tab_deg:
-    st.plotly_chart(
-        degradation_chart(clean, profile, race.total_laps),
-        use_container_width=True,
-        theme=None,
-    )
-    st.subheader("Fitted Compound Parameters")
-    st.dataframe(profile.to_dataframe(), use_container_width=True, hide_index=True)
-
+# === TAB 01: ESTRATEGIA ÓPTIMA ===
 with tab_opt:
+    st.markdown(
+        render_section_header(
+            "Comparativa de Estrategias Óptimas",
+            "Evalúa todas las combinaciones válidas de neumáticos (regla FIA: mínimo 2 compuestos en seco) "
+            "para encontrar el menor tiempo total de carrera.",
+        ),
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        render_insight_card("Conclusión rápida", build_strategy_insight(top_strategies, sc_laps)),
+        unsafe_allow_html=True,
+    )
+
     if not top_strategies:
-        st.warning("No valid dry strategies found for the selected parameters.")
+        st.warning("No se encontraron estrategias válidas con los parámetros actuales.")
     else:
-        st.subheader("Top Ranked Strategies")
-        st.dataframe(strategies_to_dataframe(top_strategies), use_container_width=True, hide_index=True)
-        st.plotly_chart(
-            strategy_gap_chart(top_strategies[:5], safety_car_laps=sc_laps),
-            use_container_width=True,
-            theme=None,
+        ranked_df = strategies_to_dataframe(top_strategies).rename(
+            columns={
+                "Rank": "Pos.",
+                "Strategy": "Estrategia",
+                "Stops": "Paradas",
+                "Total Time": "Tiempo Total",
+                "Delta (s)": "Diferencia",
+            }
         )
-        st.divider()
-        st.subheader("Export Strategy Plan")
+        ranked_df["Diferencia"] = ranked_df["Diferencia"].replace({"FASTEST": "ÓPTIMA"})
+
+        col_chart, col_table = st.columns([1.45, 1.0], gap="large")
+        with col_chart:
+            st.plotly_chart(
+                strategy_gap_chart(top_strategies[:5], safety_car_laps=sc_laps),
+                use_container_width=True,
+                theme=None,
+            )
+        with col_table:
+            st.markdown(
+                render_section_header(
+                    "Ranking de Opciones",
+                    "Cada fila muestra la mejor vuelta de parada para esa combinación de compuestos.",
+                ),
+                unsafe_allow_html=True,
+            )
+            st.dataframe(ranked_df, use_container_width=True, hide_index=True, height=340)
+
+        st.markdown(
+            render_section_header(
+                "Exportar Plan de Carrera",
+                "Descarga el detalle vuelta a vuelta en CSV o el resumen técnico en JSON.",
+            ),
+            unsafe_allow_html=True,
+        )
         selected_idx = st.selectbox(
-            "Select strategy to export",
+            "Estrategia a exportar",
             options=list(range(len(top_strategies))),
             format_func=lambda idx: f"#{idx + 1} — {top_strategies[idx].label}",
-            key=f"opt_export_select_{_slugify(race_label)}",
+            key=f"opt_export_select_{circuit_slug}",
         )
         _render_export_buttons(
             result=top_strategies[selected_idx],
@@ -265,26 +337,95 @@ with tab_opt:
             key_prefix="opt",
         )
 
+# === TAB 02: DEGRADACIÓN DE NEUMÁTICOS ===
+with tab_deg:
+    st.markdown(
+        render_section_header(
+            "Comportamiento y Desgaste por Compuesto",
+            "Mide cuánto tiempo pierde cada tipo de neumático a medida que acumula vueltas, "
+            "eliminando el efecto del combustible y la diferencia de velocidad entre escuderías.",
+        ),
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        render_insight_card("Lectura de neumáticos", build_degradation_insight(profile)),
+        unsafe_allow_html=True,
+    )
+    st.markdown(render_compound_cards(profile), unsafe_allow_html=True)
+
+    st.plotly_chart(
+        degradation_chart(clean, profile, race.total_laps),
+        use_container_width=True,
+        theme=None,
+    )
+    with st.expander("Ver tabla técnica de parámetros ajustados (HuberRegressor)", expanded=False):
+        deg_df = profile.to_dataframe().rename(
+            columns={
+                "Compound": "Compuesto",
+                "Base Pace (s)": "Ritmo Base (s)",
+                "Degradation (s/lap)": "Desgaste (s/vuelta)",
+                "10-Lap Loss (s)": "Pérdida en 10v (s)",
+                "Clean Laps": "Vueltas Limpias",
+                "MAE (s)": "Error MAE (s)",
+                "Max Stint Observed": "Stint Máx. Obs.",
+                "Source": "Origen",
+            }
+        )
+        st.dataframe(deg_df, use_container_width=True, hide_index=True)
+
+# === TAB 03: TU ESTRATEGIA ===
 with tab_custom:
-    st.subheader("Build & Compare Your Own Strategy")
-    stops = st.radio("Number of pit stops", options=[1, 2], index=0, horizontal=True, key="custom_stops")
+    st.markdown(
+        render_section_header(
+            "Laboratorio de Estrategia Personalizada",
+            "Diseña tu propio plan de 1 o 2 paradas, elige los compuestos Pirelli y la vuelta de entrada "
+            "a pits para medir cuántos segundos ganas o pierdes frente al modelo óptimo.",
+        ),
+        unsafe_allow_html=True,
+    )
+
+    stops = st.radio(
+        "Número de paradas",
+        options=[1, 2],
+        index=0,
+        horizontal=True,
+        format_func=lambda n: "1 parada (2 stints)" if n == 1 else "2 paradas (3 stints)",
+        key="custom_stops",
+    )
 
     if stops == 1:
-        col_a, col_b, col_c = st.columns(3)
-        c_s1 = col_a.selectbox("Stint 1 Compound", SLICK_COMPOUNDS, index=1, key="c1_1")
-        c_s2 = col_b.selectbox("Stint 2 Compound", SLICK_COMPOUNDS, index=2, key="c1_2")
-        pit1 = col_c.slider("Pit Lap", 5, race.total_laps - 5, int(race.total_laps * 0.4))
+        col_a, col_b, col_c = st.columns([1, 1, 1.4])
+        c_s1 = col_a.selectbox(
+            "Stint 1", SLICK_COMPOUNDS, index=1, format_func=_compound_display, key="c1_1"
+        )
+        c_s2 = col_b.selectbox(
+            "Stint 2", SLICK_COMPOUNDS, index=2, format_func=_compound_display, key="c1_2"
+        )
+        pit1 = col_c.slider(
+            "Vuelta de parada en pits",
+            5,
+            race.total_laps - 5,
+            int(race.total_laps * 0.4),
+            key=f"c1_pit_{circuit_slug}",
+        )
         custom_stints = [StintPlan(c_s1, pit1), StintPlan(c_s2, race.total_laps - pit1)]
     else:
         col_a, col_b, col_c = st.columns(3)
-        c_s1 = col_a.selectbox("Stint 1 Compound", SLICK_COMPOUNDS, index=0, key="c2_1")
-        c_s2 = col_b.selectbox("Stint 2 Compound", SLICK_COMPOUNDS, index=1, key="c2_2")
-        c_s3 = col_c.selectbox("Stint 3 Compound", SLICK_COMPOUNDS, index=2, key="c2_3")
+        c_s1 = col_a.selectbox(
+            "Stint 1", SLICK_COMPOUNDS, index=0, format_func=_compound_display, key="c2_1"
+        )
+        c_s2 = col_b.selectbox(
+            "Stint 2", SLICK_COMPOUNDS, index=1, format_func=_compound_display, key="c2_2"
+        )
+        c_s3 = col_c.selectbox(
+            "Stint 3", SLICK_COMPOUNDS, index=2, format_func=_compound_display, key="c2_3"
+        )
         p1, p2 = st.slider(
-            "Pit Laps (Stop 1 & Stop 2)",
+            "Vueltas de parada (Parada 1 y Parada 2)",
             min_value=5,
             max_value=race.total_laps - 5,
             value=(int(race.total_laps * 0.28), int(race.total_laps * 0.65)),
+            key=f"c2_pits_{circuit_slug}",
         )
         if p2 <= p1:
             p2 = min(race.total_laps - 1, p1 + 1)
@@ -295,23 +436,44 @@ with tab_custom:
         ]
 
     if not is_valid_dry_strategy(custom_stints, race.total_laps):
-        st.error("Dry F1 regulations require at least **two different slick compounds**.")
+        st.error(
+            "Reglamento FIA en seco: debes usar al menos dos compuestos diferentes "
+            "(por ejemplo, Medio y Duro)."
+        )
     else:
         custom_res = simulate_strategy(
             custom_stints, profile, race.total_laps, pit_loss_s, safety_car_laps=sc_laps
         )
-        compare_list = [custom_res] + top_strategies[:3]
+        custom_caption = (
+            f"Tu plan: {custom_res.label} · "
+            f"Tiempo total {format_race_time(custom_res.total_time_s)}"
+        )
+        st.markdown(
+            render_stint_bar(
+                custom_res.stints,
+                total_laps=race.total_laps,
+                caption=custom_caption,
+                pit_laps=custom_res.pit_laps,
+            ),
+            unsafe_allow_html=True,
+        )
+
         if top_strategies:
             delta_best = custom_res.total_time_s - top_strategies[0].total_time_s
-            delta_label = f"{delta_best:+.2f} s vs optimal"
-        else:
-            delta_label = None
-        st.metric(
-            label=f"Your Strategy: {custom_res.label}",
-            value=f"{int(custom_res.total_time_s // 60)}:{custom_res.total_time_s % 60:06.3f}",
-            delta=delta_label,
-            delta_color="inverse",
-        )
+            if delta_best <= 0.05:
+                verdict = (
+                    f"Tu estrategia ({custom_res.label}) iguala o mejora la referencia del optimizador "
+                    f"({delta_best:+.2f} s frente a {top_strategies[0].label})."
+                )
+            else:
+                verdict = (
+                    f"Tu estrategia ({custom_res.label}) terminaría +{delta_best:.2f} s detrás de la "
+                    f"opción óptima ({top_strategies[0].label}). Ajusta las vueltas de parada o los "
+                    "compuestos para recortar la brecha."
+                )
+            st.markdown(render_insight_card("Resultado vs Óptima", verdict), unsafe_allow_html=True)
+
+        compare_list = [custom_res] + top_strategies[:3]
         st.plotly_chart(
             strategy_gap_chart(compare_list, safety_car_laps=sc_laps),
             use_container_width=True,
@@ -326,13 +488,45 @@ with tab_custom:
             key_prefix="custom",
         )
 
+# === TAB 04: UNDERCUT Y STINTS ===
 with tab_under:
-    st.subheader("Undercut Window Calculator")
+    st.markdown(
+        render_section_header(
+            "Calculadora de Undercut",
+            "El undercut consiste en parar antes que tu rival para rodar con llantas nuevas más rápidas "
+            "y ganarle la posición cuando él entre a pits vueltas después.",
+        ),
+        unsafe_allow_html=True,
+    )
     u1, u2, u3, u4 = st.columns(4)
-    old_comp = u1.selectbox("Current (worn) compound", SLICK_COMPOUNDS, index=1)
-    new_comp = u2.selectbox("New (fresh) compound", SLICK_COMPOUNDS, index=2)
-    tyre_age = u3.slider("Current tyre age (laps)", 5, 40, 22)
-    pit_lap = u4.slider("Pit lap", 8, race.total_laps - 6, min(25, race.total_laps - 6))
+    old_comp = u1.selectbox(
+        "Compuesto actual (usado)",
+        SLICK_COMPOUNDS,
+        index=1,
+        format_func=_compound_display,
+        key="uc_old",
+    )
+    new_comp = u2.selectbox(
+        "Compuesto nuevo",
+        SLICK_COMPOUNDS,
+        index=2,
+        format_func=_compound_display,
+        key="uc_new",
+    )
+    tyre_age = u3.slider(
+        "Edad actual de la llanta (vueltas)",
+        5,
+        40,
+        22,
+        help="Cuántas vueltas lleva rodando el neumático que vas a reemplazar.",
+    )
+    pit_lap = u4.slider(
+        "Vuelta de parada",
+        8,
+        race.total_laps - 6,
+        min(25, race.total_laps - 6),
+        key=f"uc_pit_{circuit_slug}",
+    )
 
     uc_df = undercut_window_analysis(
         profile=profile,
@@ -343,10 +537,34 @@ with tab_under:
         total_laps=race.total_laps,
         horizon_laps=5,
     )
-    st.plotly_chart(undercut_chart(uc_df), use_container_width=True, theme=None)
-    st.dataframe(uc_df, use_container_width=True, hide_index=True)
+    st.markdown(
+        render_insight_card("Lectura táctica", build_undercut_insight(uc_df, old_comp, new_comp)),
+        unsafe_allow_html=True,
+    )
 
-    st.divider()
+    uc_chart_col, uc_tbl_col = st.columns([1.35, 1.0], gap="large")
+    with uc_chart_col:
+        st.plotly_chart(undercut_chart(uc_df), use_container_width=True, theme=None)
+    with uc_tbl_col:
+        uc_display = uc_df.rename(
+            columns={
+                "Laps Early": "Antes",
+                "Lap": "Vuelta",
+                "Worn Lap (s)": "Usada (s)",
+                "Fresh Lap (s)": "Nueva (s)",
+                "Lap Gain (s)": "Gan./V (s)",
+                "Cumulative Undercut Gain (s)": "Acum. (s)",
+            }
+        )
+        st.dataframe(uc_display, use_container_width=True, hide_index=True, height=340)
+
+    st.markdown(
+        render_section_header(
+            "Stints Reales de la Carrera",
+            "Compara qué secuencia de neumáticos utilizó realmente cada piloto en pista.",
+        ),
+        unsafe_allow_html=True,
+    )
     stints_df = stints_from_laps(race.laps)
     st.plotly_chart(
         stints_timeline_chart(stints_df, race.finishing_order, top_n=12),
@@ -354,15 +572,41 @@ with tab_under:
         theme=None,
     )
 
+# === TAB 05: RITMO Y TELEMETRÍA ===
 with tab_pace:
-    st.subheader("Driver Race Pace & Consistency")
+    st.markdown(
+        render_section_header(
+            "Ritmo de Carrera y Consistencia por Piloto",
+            "Analiza las vueltas limpias (sin tráfico severo ni pits) para comparar velocidad pura "
+            "y regularidad de cada piloto a lo largo del Gran Premio.",
+        ),
+        unsafe_allow_html=True,
+    )
     pace_df = driver_pace_summary(
         race.laps,
         total_laps=race.total_laps,
         fuel_effect=fuel_effect,
         finishing_order=race.finishing_order,
     )
-    st.dataframe(pace_df, use_container_width=True, hide_index=True)
+    st.markdown(
+        render_insight_card("Resumen de telemetría", build_pace_insight(pace_df)),
+        unsafe_allow_html=True,
+    )
+
+    pace_display = pace_df.rename(
+        columns={
+            "Driver": "Piloto",
+            "Team": "Escudería",
+            "Stints": "Secuencia",
+            "Stops": "Paradas",
+            "Clean Laps": "Vueltas Limpias",
+            "Fastest Lap (s)": "Vuelta Rápida (s)",
+            "Median Lap (s)": "Mediana Real (s)",
+            "Fuel-Corr Median (s)": "Mediana Corregida (s)",
+            "Consistency σ (s)": "Consistencia σ (s)",
+        }
+    )
+    st.dataframe(pace_display, use_container_width=True, hide_index=True)
 
     st.plotly_chart(
         driver_pace_distribution_chart(
@@ -376,11 +620,20 @@ with tab_pace:
         theme=None,
     )
 
+    st.markdown(
+        render_section_header(
+            "Comparador Vuelta a Vuelta",
+            "Selecciona los pilotos que quieras superponer para observar caídas de ritmo "
+            "y el efecto de llantas nuevas.",
+        ),
+        unsafe_allow_html=True,
+    )
     available_drivers = [d for d in race.finishing_order if d in set(clean["Driver"])]
     selected_drivers = st.multiselect(
-        "Compare lap-by-lap clean pace",
+        "Pilotos a comparar",
         options=available_drivers,
         default=available_drivers[:4],
+        key=f"pace_drivers_{circuit_slug}",
     )
     if selected_drivers:
         st.plotly_chart(

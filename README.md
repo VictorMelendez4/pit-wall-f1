@@ -11,11 +11,14 @@ Interactive Formula 1 race strategy simulator built with **Python, FastF1, sciki
 
 ## Screenshots
 
-### Tyre Degradation Modelling
-![Tyre Degradation](docs/screenshots/tyre_degradation.png)
+### F1 Broadcast Overview & Recommended Stint Bar
+![F1 Broadcast Overview](docs/screenshots/hero_broadcast.png)
 
 ### Strategy Optimiser & Safety Car Window
 ![Strategy Optimiser with Safety Car](docs/screenshots/strategy_optimiser_sc.png)
+
+### Tyre Degradation & Pirelli Compound Cards
+![Tyre Degradation](docs/screenshots/tyre_degradation.png)
 
 ### Race Pace & Telemetry
 ![Race Pace Distribution](docs/screenshots/race_pace_telemetry.png)
@@ -100,7 +103,8 @@ GitHub Actions automatically runs linting (`ruff`) and the unit test suite (`pyt
 │   ├── degradation.py              # Fuel-corrected HuberRegressor tyre models
 │   ├── strategy.py                 # Simulator, optimiser, undercut & CSV/JSON export
 │   ├── sample_data.py              # 6 deterministic offline demo circuits
-│   └── charts.py                   # Dark-theme Plotly visualisations
+│   ├── charts.py                   # F1 Broadcast Plotly visualisations
+│   └── ui.py                       # Broadcast CSS, Pirelli stint bars & dynamic insights
 ├── tests/
 │   └── test_pitwall.py             # Core pipeline, export, telemetry & chart tests
 ├── docs/
