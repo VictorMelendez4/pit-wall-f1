@@ -173,3 +173,46 @@ def estimate_pit_loss(laps: pd.DataFrame, default: float = DEFAULT_PIT_LOSS_S) -
             losses.append(loss)
 
     return float(np.median(losses)) if losses else default
+
+
+def driver_pace_summary(
+    laps: pd.DataFrame,
+    total_laps: int,
+    fuel_effect: float = 0.035,
+    finishing_order: list[str] | None = None,
+) -> pd.DataFrame:
+    """Per-driver pace and consistency metrics computed from clean slick laps."""
+    green = clean_laps(laps)
+    if green.empty:
+        return pd.DataFrame()
+
+    df = green.copy()
+    df["FuelCorrected_s"] = df["LapTime_s"] - fuel_effect * ((total_laps / 2.0) - df["LapNumber"])
+    stints = stints_from_laps(laps)
+
+    order = finishing_order if finishing_order else list(df["Driver"].unique())
+    rows: list[dict] = []
+    for driver in order:
+        sub = df[df["Driver"] == driver]
+        if sub.empty:
+            continue
+        d_stints = stints[stints["Driver"] == driver].sort_values("Stint")
+        seq = " → ".join(str(c)[0] for c in d_stints["Compound"]) if not d_stints.empty else "—"
+        stops = max(0, len(d_stints) - 1) if not d_stints.empty else 0
+        std_val = float(sub["FuelCorrected_s"].std(ddof=1)) if len(sub) > 1 else 0.0
+        rows.append(
+            {
+                "Driver": driver,
+                "Team": str(sub["Team"].iloc[0]),
+                "Stints": seq,
+                "Stops": stops,
+                "Clean Laps": len(sub),
+                "Fastest Lap (s)": round(float(sub["LapTime_s"].min()), 3),
+                "Median Lap (s)": round(float(sub["LapTime_s"].median()), 3),
+                "Fuel-Corr Median (s)": round(float(sub["FuelCorrected_s"].median()), 3),
+                "Consistency σ (s)": round(std_val, 3),
+            }
+        )
+
+    return pd.DataFrame(rows)
+

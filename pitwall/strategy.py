@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from itertools import product
 
@@ -240,3 +241,56 @@ def undercut_window_analysis(
             }
         )
     return pd.DataFrame(rows)
+
+
+def strategy_to_lap_dataframe(result: StrategyResult) -> pd.DataFrame:
+    """Build a lap-by-lap export table for a simulated strategy."""
+    pit_set = set(result.pit_laps)
+    rows: list[dict] = []
+    lap_idx = 0
+    for stint_num, stint in enumerate(result.stints, start=1):
+        for tyre_age in range(1, stint.laps + 1):
+            lap_num = lap_idx + 1
+            rows.append(
+                {
+                    "Lap": lap_num,
+                    "Stint": stint_num,
+                    "Compound": stint.compound,
+                    "TyreLife": tyre_age,
+                    "LapTime_s": round(result.lap_times_s[lap_idx], 3),
+                    "Cumulative_s": round(result.cumulative_s[lap_idx], 3),
+                    "PitStop": lap_num in pit_set,
+                }
+            )
+            lap_idx += 1
+    return pd.DataFrame(rows)
+
+
+def strategy_to_json(
+    result: StrategyResult,
+    race_name: str,
+    pit_loss_s: float,
+    fuel_effect: float,
+    safety_car_laps: set[int] | None = None,
+) -> str:
+    """Serialize a strategy and its simulation context to formatted JSON."""
+    mins, secs = divmod(result.total_time_s, 60)
+    payload = {
+        "race": race_name,
+        "strategy": result.label,
+        "pit_stops": result.pit_stops,
+        "pit_laps": list(result.pit_laps),
+        "total_time_s": round(result.total_time_s, 3),
+        "total_time_formatted": f"{int(mins)}:{secs:06.3f}",
+        "stints": [
+            {"stint": i, "compound": s.compound, "laps": s.laps}
+            for i, s in enumerate(result.stints, start=1)
+        ],
+        "simulation_parameters": {
+            "pit_loss_s": round(pit_loss_s, 2),
+            "fuel_effect_s_per_lap": round(fuel_effect, 4),
+            "safety_car_laps": sorted(safety_car_laps) if safety_car_laps else [],
+        },
+    }
+    return json.dumps(payload, indent=2)
+

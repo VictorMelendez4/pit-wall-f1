@@ -53,6 +53,51 @@ DEMO_CIRCUITS: dict[str, dict] = {
             ("VER", "Red Bull Racing", "#3671C6", 0.02, [("HARD", 45), ("SOFT", 18), ("MEDIUM", 15)]),
         ],
     },
+    "Belgian Grand Prix (Spa)": {
+        "year": 2024,
+        "total_laps": 44,
+        "base_pace": 107.4,
+        "pit_loss": 23.6,
+        "compounds": {"SOFT": (-0.95, 0.145), "MEDIUM": (0.00, 0.082), "HARD": (0.65, 0.042)},
+        "drivers": [
+            ("HAM", "Mercedes", "#27F4D2", -0.20, [("MEDIUM", 12), ("HARD", 16), ("HARD", 16)]),
+            ("PIA", "McLaren", "#FF8000", -0.17, [("MEDIUM", 13), ("HARD", 17), ("HARD", 14)]),
+            ("LEC", "Ferrari", "#E8002D", -0.11, [("MEDIUM", 13), ("HARD", 15), ("HARD", 16)]),
+            ("VER", "Red Bull Racing", "#3671C6", -0.14, [("SOFT", 10), ("HARD", 18), ("MEDIUM", 16)]),
+            ("NOR", "McLaren", "#FF8000", -0.06, [("MEDIUM", 15), ("HARD", 15), ("HARD", 14)]),
+            ("RUS", "Mercedes", "#27F4D2", -0.04, [("MEDIUM", 11), ("HARD", 33)]),
+        ],
+    },
+    "Italian Grand Prix (Monza)": {
+        "year": 2024,
+        "total_laps": 53,
+        "base_pace": 83.2,
+        "pit_loss": 24.5,
+        "compounds": {"SOFT": (-0.55, 0.072), "MEDIUM": (0.00, 0.036), "HARD": (0.42, 0.019)},
+        "drivers": [
+            ("LEC", "Ferrari", "#E8002D", -0.22, [("MEDIUM", 16), ("HARD", 37)]),
+            ("PIA", "McLaren", "#FF8000", -0.20, [("MEDIUM", 17), ("HARD", 21), ("HARD", 15)]),
+            ("NOR", "McLaren", "#FF8000", -0.18, [("MEDIUM", 15), ("HARD", 18), ("HARD", 20)]),
+            ("SAI", "Ferrari", "#E8002D", -0.10, [("MEDIUM", 19), ("HARD", 34)]),
+            ("HAM", "Mercedes", "#27F4D2", -0.04, [("MEDIUM", 16), ("HARD", 22), ("SOFT", 15)]),
+            ("VER", "Red Bull Racing", "#3671C6", 0.02, [("HARD", 22), ("HARD", 19), ("MEDIUM", 12)]),
+        ],
+    },
+    "Japanese Grand Prix (Suzuka)": {
+        "year": 2024,
+        "total_laps": 53,
+        "base_pace": 94.8,
+        "pit_loss": 22.8,
+        "compounds": {"SOFT": (-0.90, 0.165), "MEDIUM": (0.00, 0.098), "HARD": (0.58, 0.048)},
+        "drivers": [
+            ("VER", "Red Bull Racing", "#3671C6", -0.26, [("MEDIUM", 16), ("MEDIUM", 18), ("HARD", 19)]),
+            ("PER", "Red Bull Racing", "#3671C6", -0.12, [("MEDIUM", 15), ("MEDIUM", 18), ("HARD", 20)]),
+            ("SAI", "Ferrari", "#E8002D", -0.14, [("MEDIUM", 15), ("MEDIUM", 21), ("HARD", 17)]),
+            ("LEC", "Ferrari", "#E8002D", -0.08, [("MEDIUM", 26), ("HARD", 27)]),
+            ("NOR", "McLaren", "#FF8000", -0.10, [("MEDIUM", 12), ("HARD", 15), ("HARD", 26)]),
+            ("ALO", "Aston Martin", "#229971", 0.04, [("SOFT", 13), ("MEDIUM", 20), ("HARD", 20)]),
+        ],
+    },
 }
 
 

@@ -2,23 +2,29 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from pitwall.charts import (
     degradation_chart,
+    driver_pace_distribution_chart,
+    lap_pace_trace_chart,
     stints_timeline_chart,
     strategy_gap_chart,
     undercut_chart,
 )
-from pitwall.data import clean_laps, estimate_pit_loss, stints_from_laps
+from pitwall.data import clean_laps, driver_pace_summary, estimate_pit_loss, stints_from_laps
 from pitwall.degradation import fit_degradation_models
-from pitwall.sample_data import build_demo_race
+from pitwall.sample_data import DEMO_CIRCUITS, build_demo_race
 from pitwall.strategy import (
     StintPlan,
     is_valid_dry_strategy,
     optimise_strategies,
     simulate_strategy,
     strategies_to_dataframe,
+    strategy_to_json,
+    strategy_to_lap_dataframe,
     undercut_window_analysis,
 )
 
@@ -119,6 +125,67 @@ def test_charts_build_without_error() -> None:
     uc = undercut_window_analysis(profile, "MEDIUM", "HARD", 22, 24, race.total_laps)
 
     assert len(degradation_chart(cleaned, profile, race.total_laps).data) >= 3
-    assert len(strategy_gap_chart(ranked).data) == 3
+    assert len(strategy_gap_chart(ranked, safety_car_laps={28, 29, 30}).data) == 3
     assert len(stints_timeline_chart(stints, race.finishing_order).data) > 0
     assert len(undercut_chart(uc).data) == 1
+    assert (
+        len(
+            driver_pace_distribution_chart(
+                cleaned, race.total_laps, 0.035, race.finishing_order, race.team_colors
+            ).data
+        )
+        > 0
+    )
+    assert len(lap_pace_trace_chart(cleaned, race.finishing_order[:3], race.team_colors).data) == 3
+
+
+@pytest.mark.parametrize("circuit", list(DEMO_CIRCUITS.keys()))
+def test_all_demo_circuits_run_full_pipeline(circuit: str) -> None:
+    race = build_demo_race(circuit)
+    cleaned = clean_laps(race.laps)
+    assert not cleaned.empty
+    profile = fit_degradation_models(cleaned, total_laps=race.total_laps)
+    ranked = optimise_strategies(profile, total_laps=race.total_laps, pit_loss_s=estimate_pit_loss(race.laps))
+    assert ranked
+    assert is_valid_dry_strategy(ranked[0].stints, race.total_laps)
+
+
+def test_strategy_export_csv_and_json() -> None:
+    race = build_demo_race()
+    profile = fit_degradation_models(clean_laps(race.laps), total_laps=race.total_laps)
+    stints = [StintPlan("MEDIUM", 28), StintPlan("HARD", 43)]
+    res = simulate_strategy(stints, profile, race.total_laps, pit_loss_s=22.4, safety_car_laps={27, 28})
+
+    lap_df = strategy_to_lap_dataframe(res)
+    assert len(lap_df) == race.total_laps
+    assert int(lap_df["PitStop"].sum()) == 1
+    assert int(lap_df.loc[lap_df["PitStop"], "Lap"].iloc[0]) == 28
+
+    raw_json = strategy_to_json(
+        res,
+        race_name="2024 Mexico City Grand Prix",
+        pit_loss_s=22.4,
+        fuel_effect=0.035,
+        safety_car_laps={27, 28},
+    )
+    parsed = json.loads(raw_json)
+    assert parsed["pit_stops"] == 1
+    assert parsed["pit_laps"] == [28]
+    assert parsed["simulation_parameters"]["safety_car_laps"] == [27, 28]
+    assert len(parsed["stints"]) == 2
+
+
+def test_driver_pace_summary_metrics() -> None:
+    race = build_demo_race("Japanese Grand Prix (Suzuka)")
+    summary = driver_pace_summary(
+        race.laps,
+        total_laps=race.total_laps,
+        finishing_order=race.finishing_order,
+    )
+    assert len(summary) == len(race.finishing_order)
+    assert (summary["Clean Laps"] > 0).all()
+    assert (summary["Consistency σ (s)"] >= 0).all()
+    assert set(["Driver", "Team", "Stints", "Stops", "Fastest Lap (s)", "Fuel-Corr Median (s)"]).issubset(
+        summary.columns
+    )
+

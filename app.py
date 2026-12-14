@@ -7,6 +7,8 @@ import streamlit as st
 from pitwall import SLICK_COMPOUNDS
 from pitwall.charts import (
     degradation_chart,
+    driver_pace_distribution_chart,
+    lap_pace_trace_chart,
     stints_timeline_chart,
     strategy_gap_chart,
     undercut_chart,
@@ -14,6 +16,7 @@ from pitwall.charts import (
 from pitwall.data import (
     RaceData,
     clean_laps,
+    driver_pace_summary,
     estimate_pit_loss,
     get_completed_races,
     load_race,
@@ -23,10 +26,13 @@ from pitwall.degradation import DEFAULT_FUEL_EFFECT_S_PER_LAP, fit_degradation_m
 from pitwall.sample_data import DEMO_CIRCUITS, build_demo_race
 from pitwall.strategy import (
     StintPlan,
+    StrategyResult,
     is_valid_dry_strategy,
     optimise_strategies,
     simulate_strategy,
     strategies_to_dataframe,
+    strategy_to_json,
+    strategy_to_lap_dataframe,
     undercut_window_analysis,
 )
 
@@ -35,6 +41,73 @@ st.set_page_config(
     page_icon="🏎️",
     layout="wide",
 )
+
+st.markdown(
+    """
+    <style>
+    div[data-testid="stMetric"] {
+        background-color: #161B22;
+        border: 1px solid #262C36;
+        border-radius: 10px;
+        padding: 12px 16px;
+    }
+    div[data-testid="stMetricValue"],
+    div[data-testid="stMetricValue"] > div {
+        font-size: 1.15rem;
+        white-space: normal !important;
+        overflow-wrap: break-word;
+        text-overflow: clip !important;
+        line-height: 1.25;
+    }
+    div[data-testid="stMetricLabel"] > div {
+        color: #8B949E;
+        font-size: 0.82rem;
+        white-space: normal !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def _slugify(text: str) -> str:
+    return "".join(ch.lower() if ch.isalnum() else "_" for ch in text).strip("_")
+
+
+def _render_export_buttons(
+    result: StrategyResult,
+    race_name: str,
+    pit_loss_s: float,
+    fuel_effect: float,
+    sc_laps: set[int],
+    key_prefix: str,
+) -> None:
+    slug = _slugify(race_name)
+    lap_csv = strategy_to_lap_dataframe(result).to_csv(index=False)
+    summary_json = strategy_to_json(
+        result=result,
+        race_name=race_name,
+        pit_loss_s=pit_loss_s,
+        fuel_effect=fuel_effect,
+        safety_car_laps=sc_laps,
+    )
+    e1, e2, _ = st.columns([1.2, 1.2, 2.6])
+    e1.download_button(
+        label="⬇️ Export Lap-by-Lap CSV",
+        data=lap_csv,
+        file_name=f"pitwall_{slug}_laps.csv",
+        mime="text/csv",
+        use_container_width=True,
+        key=f"{key_prefix}_csv",
+    )
+    e2.download_button(
+        label="⬇️ Export Strategy JSON",
+        data=summary_json,
+        file_name=f"pitwall_{slug}_strategy.json",
+        mime="application/json",
+        use_container_width=True,
+        key=f"{key_prefix}_json",
+    )
 
 
 @st.cache_data(show_spinner=False)
@@ -50,7 +123,7 @@ def cached_race(year: int, event: str) -> RaceData:
 st.title("🏎️ Pit Wall F1 — Race Strategy Simulator")
 st.caption(
     "Fuel-corrected tyre degradation modelling, 1-stop / 2-stop strategy optimisation, "
-    "and undercut analysis powered by FastF1."
+    "undercut analysis, and race pace telemetry powered by FastF1."
 )
 
 # --- Sidebar controls ---
@@ -136,20 +209,31 @@ top_strategies = optimise_strategies(
     max_stops=max_stops,
     safety_car_laps=sc_laps,
 )
+race_label = f"{race.year} {race.event}"
 
 # --- Header KPIs ---
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Grand Prix", f"{race.year} {race.event}")
-c2.metric("Race Distance", f"{race.total_laps} laps")
-c3.metric("Estimated Pit Loss", f"{estimated_pit_loss:.1f} s")
+c1, c2, c3, c4 = st.columns([1.8, 0.75, 0.85, 1.6])
+c1.metric("Grand Prix", race_label)
+c2.metric("Distance", f"{race.total_laps} laps")
+c3.metric("Pit Loss", f"{estimated_pit_loss:.1f} s")
 c4.metric("Best Strategy", top_strategies[0].label if top_strategies else "N/A")
 
-tab_deg, tab_opt, tab_custom, tab_under = st.tabs(
-    ["📈 Tyre Degradation", "🏁 Strategy Optimiser", "🛠️ Custom Strategy", "⚡ Undercut & Stints"]
+tab_deg, tab_opt, tab_custom, tab_under, tab_pace = st.tabs(
+    [
+        "📈 Tyre Degradation",
+        "🏁 Strategy Optimiser",
+        "🛠️ Custom Strategy",
+        "⚡ Undercut & Stints",
+        "📊 Race Pace & Telemetry",
+    ]
 )
 
 with tab_deg:
-    st.plotly_chart(degradation_chart(clean, profile, race.total_laps), use_container_width=True)
+    st.plotly_chart(
+        degradation_chart(clean, profile, race.total_laps),
+        use_container_width=True,
+        theme=None,
+    )
     st.subheader("Fitted Compound Parameters")
     st.dataframe(profile.to_dataframe(), use_container_width=True, hide_index=True)
 
@@ -159,7 +243,27 @@ with tab_opt:
     else:
         st.subheader("Top Ranked Strategies")
         st.dataframe(strategies_to_dataframe(top_strategies), use_container_width=True, hide_index=True)
-        st.plotly_chart(strategy_gap_chart(top_strategies[:5]), use_container_width=True)
+        st.plotly_chart(
+            strategy_gap_chart(top_strategies[:5], safety_car_laps=sc_laps),
+            use_container_width=True,
+            theme=None,
+        )
+        st.divider()
+        st.subheader("Export Strategy Plan")
+        selected_idx = st.selectbox(
+            "Select strategy to export",
+            options=list(range(len(top_strategies))),
+            format_func=lambda idx: f"#{idx + 1} — {top_strategies[idx].label}",
+            key=f"opt_export_select_{_slugify(race_label)}",
+        )
+        _render_export_buttons(
+            result=top_strategies[selected_idx],
+            race_name=race_label,
+            pit_loss_s=pit_loss_s,
+            fuel_effect=fuel_effect,
+            sc_laps=sc_laps,
+            key_prefix="opt",
+        )
 
 with tab_custom:
     st.subheader("Build & Compare Your Own Strategy")
@@ -197,14 +301,30 @@ with tab_custom:
             custom_stints, profile, race.total_laps, pit_loss_s, safety_car_laps=sc_laps
         )
         compare_list = [custom_res] + top_strategies[:3]
-        delta_best = custom_res.total_time_s - top_strategies[0].total_time_s
+        if top_strategies:
+            delta_best = custom_res.total_time_s - top_strategies[0].total_time_s
+            delta_label = f"{delta_best:+.2f} s vs optimal"
+        else:
+            delta_label = None
         st.metric(
             label=f"Your Strategy: {custom_res.label}",
             value=f"{int(custom_res.total_time_s // 60)}:{custom_res.total_time_s % 60:06.3f}",
-            delta=f"{delta_best:+.2f} s vs optimal",
+            delta=delta_label,
             delta_color="inverse",
         )
-        st.plotly_chart(strategy_gap_chart(compare_list), use_container_width=True)
+        st.plotly_chart(
+            strategy_gap_chart(compare_list, safety_car_laps=sc_laps),
+            use_container_width=True,
+            theme=None,
+        )
+        _render_export_buttons(
+            result=custom_res,
+            race_name=race_label,
+            pit_loss_s=pit_loss_s,
+            fuel_effect=fuel_effect,
+            sc_laps=sc_laps,
+            key_prefix="custom",
+        )
 
 with tab_under:
     st.subheader("Undercut Window Calculator")
@@ -223,7 +343,7 @@ with tab_under:
         total_laps=race.total_laps,
         horizon_laps=5,
     )
-    st.plotly_chart(undercut_chart(uc_df), use_container_width=True)
+    st.plotly_chart(undercut_chart(uc_df), use_container_width=True, theme=None)
     st.dataframe(uc_df, use_container_width=True, hide_index=True)
 
     st.divider()
@@ -231,4 +351,40 @@ with tab_under:
     st.plotly_chart(
         stints_timeline_chart(stints_df, race.finishing_order, top_n=12),
         use_container_width=True,
+        theme=None,
     )
+
+with tab_pace:
+    st.subheader("Driver Race Pace & Consistency")
+    pace_df = driver_pace_summary(
+        race.laps,
+        total_laps=race.total_laps,
+        fuel_effect=fuel_effect,
+        finishing_order=race.finishing_order,
+    )
+    st.dataframe(pace_df, use_container_width=True, hide_index=True)
+
+    st.plotly_chart(
+        driver_pace_distribution_chart(
+            clean_laps=clean,
+            total_laps=race.total_laps,
+            fuel_effect=fuel_effect,
+            finishing_order=race.finishing_order,
+            team_colors=race.team_colors,
+        ),
+        use_container_width=True,
+        theme=None,
+    )
+
+    available_drivers = [d for d in race.finishing_order if d in set(clean["Driver"])]
+    selected_drivers = st.multiselect(
+        "Compare lap-by-lap clean pace",
+        options=available_drivers,
+        default=available_drivers[:4],
+    )
+    if selected_drivers:
+        st.plotly_chart(
+            lap_pace_trace_chart(clean, selected_drivers, race.team_colors),
+            use_container_width=True,
+            theme=None,
+        )
