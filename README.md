@@ -1,7 +1,7 @@
 # Pit Wall F1 — Race Strategy & Tyre Degradation Simulator
 
 [![CI](https://github.com/VictorMelendez4/pit-wall-f1/actions/workflows/ci.yml/badge.svg)](https://github.com/VictorMelendez4/pit-wall-f1/actions/workflows/ci.yml)
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/deploy?repository=VictorMelendez4/pit-wall-f1&branch=main&mainModule=app.py)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://pit-f1.streamlit.app)
 
 Interactive Formula 1 race strategy simulator built with **Python, FastF1, scikit-learn, Plotly, and Streamlit**. It models fuel-corrected tyre degradation per compound from real telemetry, estimates green-flag pit stop loss, optimises 1-stop and 2-stop dry-race strategies (including Safety Car windows), evaluates undercut potential, exports strategy plans (CSV/JSON), and analyses driver race pace telemetry.
 
@@ -44,15 +44,11 @@ flowchart LR
 
 ---
 
-## Live Deployment — Streamlit Community Cloud (Free)
+## Live Demo
 
-This repository is pre-configured for **Streamlit Community Cloud** (`.streamlit/config.toml` dark Pit Wall theme + `requirements.txt`):
+Try the app live on **Streamlit Community Cloud**: **[https://pit-f1.streamlit.app](https://pit-f1.streamlit.app)**
 
-1. Click the **Open in Streamlit** badge above (or open [share.streamlit.io](https://share.streamlit.io/) and click **Create app → Deploy a public app from GitHub**).
-2. Select repository **`VictorMelendez4/pit-wall-f1`**, branch **`main`**, and main file **`app.py`**.
-3. Click **Deploy!** — every push to `main` redeploys automatically.
-
-*(Once deployed, replace the badge link above with your live `https://<your-app>.streamlit.app` URL.)*
+*(Auto-deployed from `main` via `.streamlit/config.toml` and `requirements.txt`.)*
 
 ---
 
